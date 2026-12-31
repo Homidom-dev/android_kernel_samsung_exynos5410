@@ -206,6 +206,9 @@ static struct mdnie_tuning_info *mdnie_request_table(struct mdnie_info *mdnie)
 	if (ACCESSIBILITY_IS_VALID(mdnie->accessibility)) {
 		table = &accessibility_table[mdnie->cabc][mdnie->accessibility];
 		goto exit;
+	} else if (mdnie->night_mode) {
+		table = &night_mode_table;
+		goto exit;
 	} else if (SCENARIO_IS_DMB(mdnie->scenario)) {
 #if defined(CONFIG_TDMB)
 		table = &tune_dmb[mdnie->mode];
@@ -722,6 +725,73 @@ static ssize_t bypass_store(struct device *dev,
 	return count;
 }
 
+static void mdnie_update_night_mode_table(unsigned int index)
+{
+	unsigned short *wbuf = tune_night_mode;
+	unsigned short r = night_mode_rgb[index][0];
+	unsigned short g = night_mode_rgb[index][1];
+	unsigned short b = night_mode_rgb[index][2];
+	int i = 0;
+
+	while (wbuf[i] != END_SEQ) {
+		switch (wbuf[i]) {
+		case S3C_MDNIE_rRED_R:   wbuf[i+1] = (r << 8) | 0x00; break;
+		case S3C_MDNIE_rRED_G:   wbuf[i+1] = g; break;
+		case S3C_MDNIE_rRED_B:   wbuf[i+1] = b; break;
+		case S3C_MDNIE_rBLUE_R:  wbuf[i+1] = r; break;
+		case S3C_MDNIE_rBLUE_G:  wbuf[i+1] = (g << 8) | 0x00; break;
+		case S3C_MDNIE_rBLUE_B:  wbuf[i+1] = b; break;
+		case S3C_MDNIE_rGREEN_R: wbuf[i+1] = r; break;
+		case S3C_MDNIE_rGREEN_G: wbuf[i+1] = g; break;
+		case S3C_MDNIE_rGREEN_B: wbuf[i+1] = (b << 8) | 0x00; break;
+		case S3C_MDNIE_rWHITE_R: wbuf[i+1] = r; break;
+		case S3C_MDNIE_rWHITE_G: wbuf[i+1] = g; break;
+		case S3C_MDNIE_rWHITE_B: wbuf[i+1] = b; break;
+		default: break;
+		}
+		i += 2;
+	}
+}
+
+static ssize_t night_mode_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	struct mdnie_info *mdnie = dev_get_drvdata(dev);
+
+	return sprintf(buf, "%u %u\n", mdnie->night_mode, mdnie->night_mode_index);
+}
+
+static ssize_t night_mode_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct mdnie_info *mdnie = dev_get_drvdata(dev);
+	unsigned int enable = 0, index = 0;
+	int ret;
+
+	ret = sscanf(buf, "%u %u", &enable, &index);
+	if (ret < 1)
+		return -EINVAL;
+
+	if (ret == 1)
+		index = mdnie->night_mode_index;
+
+	if (index >= NIGHT_MODE_MAX)
+		index = NIGHT_MODE_MAX - 1;
+
+	dev_info(dev, "%s: enable=%u, index=%u\n", __func__, enable, index);
+
+	mutex_lock(&mdnie->lock);
+	mdnie->night_mode = enable ? 1 : 0;
+	mdnie->night_mode_index = index;
+	if (mdnie->night_mode)
+		mdnie_update_night_mode_table(index);
+	mutex_unlock(&mdnie->lock);
+
+	mdnie_update(mdnie, 0);
+
+	return count;
+}
+
 static struct device_attribute mdnie_attributes[] = {
 	__ATTR(mode, 0664, mode_show, mode_store),
 	__ATTR(scenario, 0664, scenario_show, scenario_store),
@@ -734,6 +804,7 @@ static struct device_attribute mdnie_attributes[] = {
 	__ATTR(color_correct, 0444, color_correct_show, NULL),
 #endif
 	__ATTR(bypass, 0664, bypass_show, bypass_store),
+	__ATTR(night_mode, 0664, night_mode_show, night_mode_store),
 	__ATTR_NULL,
 };
 
@@ -960,6 +1031,8 @@ static int mdnie_probe(struct platform_device *pdev)
 	mdnie->enable = FALSE;
 	mdnie->tuning = FALSE;
 	mdnie->accessibility = ACCESSIBILITY_OFF;
+	mdnie->night_mode = 0;
+	mdnie->night_mode_index = 5;
 	mdnie->cabc = CABC_OFF;
 	mdnie->bypass = BYPASS_OFF;
 

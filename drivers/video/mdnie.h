@@ -2,6 +2,7 @@
 #define __MDNIE_H__
 
 #define END_SEQ			0xffff
+#define NIGHT_MODE_MAX		11
 
 enum MODE {
 	DYNAMIC,
@@ -78,6 +79,8 @@ struct mdnie_info {
 	enum BYPASS bypass;
 	unsigned int tuning;
 	unsigned int accessibility;
+	unsigned int night_mode;
+	unsigned int night_mode_index;
 	unsigned int color_correction;
 	char path[50];
 
